@@ -163,11 +163,6 @@ run_bixverse <- function(
   louvain_search <- binary_search(
     sc_object,
     do_clustering = function(spe, resolution) {
-<<<<<<< HEAD
-        spe <- find_clusters_sc(spe, cluster_algorithm = "louvain", 
-                                res = resolution, name = "louvain")
-        get_sc_obs(spe, filtered = TRUE)[["louvain"]]
-=======
       spe <- find_clusters_sc(
         spe,
         cluster_algorithm = "louvain",
@@ -177,7 +172,6 @@ run_bixverse <- function(
         .verbose = FALSE
       )
       get_sc_obs(spe, filtered = TRUE)[["louvain"]]
->>>>>>> b370c54 (inject args in bixverse)
     },
     extract_nclust = function(result) length(unique(result)),
     n_clust_target = n_cluster
