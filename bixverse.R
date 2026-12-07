@@ -162,13 +162,13 @@ run_bixverse <- function(
   )
   louvain_search <- binary_search(
     sc_object,
-    do_clustering = function(spe, resolution) {
+    do_clustering = function(spe, resolution, seed = seed_graphclust) {
       spe <- find_clusters_sc(
         spe,
         cluster_algorithm = "louvain",
         res = resolution,
         name = "louvain",
-        seed = seed_graphclust,
+        seed = seed,
         .verbose = FALSE
       )
       get_sc_obs(spe, filtered = TRUE)[["louvain"]]
@@ -199,8 +199,8 @@ run_bixverse <- function(
   )
   leiden_search <- binary_search(
     sc_object,
-    do_clustering = function(spe, resolution) {
-      spe <- find_clusters_sc(spe, cluster_algorithm = "leiden",
+    do_clustering = function(spe, resolution, seed = seed_graphclust) {
+      spe <- find_clusters_sc(spe, cluster_algorithm = "leiden", seed = seed,
                               res = resolution, name = "leiden")
       get_sc_obs(spe, filtered = TRUE)[["leiden"]]
     },
