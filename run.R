@@ -31,9 +31,16 @@ parser$add_argument("--n_neig", dest = "n_neig", type = "integer",
                     help = "number of neighbors to use for KNN graph construction", default = 15, required = FALSE)
 parser$add_argument("--n_hvg", dest = "n_hvg", type = "integer",
                     help = "number of highly variable genes to use", default = 1000, required = FALSE)
+parser$add_argument("--seed_pca", dest = "seed_pca", type = "integer",
+                    help = "seed for PCA", default = 42, required = FALSE)
+parser$add_argument("--seed_knn", dest = "seed_knn", type = "integer",
+                    help = "seed for kNN", default = 42, required = FALSE)
+parser$add_argument("--seed_graphclust", dest = "seed_graphclust", type = "integer",
+                    help = "seed for graph clustering", default = 42, required = FALSE)
 parser$add_argument("--filter", dest = "filter", type = "character",
                     help = "filtering (manual uses suggested cutoffs, auto uses package QC)",
                     choices = c("manual", "auto"), default = "manual", required = FALSE)
+
 
 # outputs
 parser$add_argument("--output", action = "append", default = list(),
@@ -101,7 +108,8 @@ if (args$method_name == "seurat") {
   # scrapper --------------------------------------------------------------
   source(file.path(run_dir, "bixverse.R"))
   output_data <- run_bixverse(sce, n_cluster, args$n_comp, args$n_neig, 
-                              args$n_hvg, args$filter, time, clustering_info)
+                              args$n_hvg, args$seed_pca, args$seed_knn,
+                              args$seed_graphclust, args$filter, time, clustering_info)
 }
 
 # write outputs 
