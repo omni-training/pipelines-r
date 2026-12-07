@@ -5,6 +5,7 @@ suppressPackageStartupMessages({
 
 run_bixverse <- function(
   sce, n_cluster, n_comp = 50, n_neig = 15, n_hvg = 1000,
+  seed_pca = 42, seed_knn = 42, seed_graphclust = 42,
   filter = c("manual", "auto"), time, clustering_info
 ) {
   filter <- match.arg(filter)
@@ -121,7 +122,9 @@ run_bixverse <- function(
   start_time <- Sys.time()
   sc_object <- calculate_pca_sc(
     object = sc_object,
+    pca_params = params_sc_pca(svd_solver = "randomised"),
     no_pcs = as.integer(n_comp),
+    seed = seed_pca,
     sparse_svd = TRUE
   )
   end_time <- Sys.time()
@@ -151,16 +154,30 @@ run_bixverse <- function(
   sc_object <- find_neighbours_sc(
     object = sc_object,
     neighbours_params = params_sc_neighbours(
-      knn = list(k = as.integer(n_neig))
+      knn = list(k = as.integer(n_neig),
+                 knn_method = "annoy")  # try: "nndescent", "hnsw" or "ivf" ?
     ),
+    seed = seed_knn,
     .verbose = FALSE
   )
   louvain_search <- binary_search(
     sc_object,
     do_clustering = function(spe, resolution) {
+<<<<<<< HEAD
         spe <- find_clusters_sc(spe, cluster_algorithm = "louvain", 
                                 res = resolution, name = "louvain")
         get_sc_obs(spe, filtered = TRUE)[["louvain"]]
+=======
+      spe <- find_clusters_sc(
+        spe,
+        cluster_algorithm = "louvain",
+        res = resolution,
+        name = "louvain",
+        seed = seed_graphclust,
+        .verbose = FALSE
+      )
+      get_sc_obs(spe, filtered = TRUE)[["louvain"]]
+>>>>>>> b370c54 (inject args in bixverse)
     },
     extract_nclust = function(result) length(unique(result)),
     n_clust_target = n_cluster
