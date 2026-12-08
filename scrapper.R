@@ -2,20 +2,48 @@ suppressPackageStartupMessages({
   library(SingleCellExperiment)
   library(DelayedArray)
   library(scrapper)
+  library(BiocNeighbors)
 })
+
+# SNN graph with an optional kNN "seed".
+# BiocNeighbors hard-codes the Annoy seed in C++, so the only way to perturb the
+# approximate search is to change the input order. With seed_knn > 0 the cells are
+# shuffled for the neighbour search only; the neighbour indices are then mapped back
+# to the original cell order, so the graph (and therefore the clustering) sees the
+# cells in the same order as without shuffling. seed_knn = 0 (or NULL) keeps the
+# original order, i.e. the behaviour of the unmodified pipeline.
+build_snn_seeded <- function(components, n_neig, seed_knn, nthreads,
+                             BNPARAM = AnnoyParam()) {
+  n <- ncol(components)
+  if (is.null(seed_knn) || seed_knn == 0) {
+    perm <- seq_len(n)
+  } else {
+    set.seed(seed_knn)
+    perm <- sample.int(n)
+  }
+  knn <- findKNN(components[, perm, drop = FALSE], k = n_neig, transposed = TRUE,
+                 get.index = "transposed", get.distance = FALSE,
+                 num.threads = nthreads, BNPARAM = BNPARAM)
+  # knn$index is k x n: column j = neighbours of cell perm[j], given as positions in perm
+  idx <- matrix(perm[knn$index], nrow = nrow(knn$index))
+  idx <- idx[, order(perm), drop = FALSE]  # column i = neighbours of original cell i
+  buildSnnGraph(list(index = idx), num.neighbors = n_neig, num.threads = nthreads)
+}
 
 run_scrapper <- function(
   sce, n_cluster, n_comp = 50, n_neig = 15, n_hvg = 1000,
+  seed_pca = 5489L, seed_knn = 0L, seed_graphclust = 42L,
   filter = c("manual", "auto"), time, clustering_info
 ) {
   filter <- match.arg(filter)
   nthreads <- 1
-  assay(sce) <- DelayedArray(assay(sce))
+  # take the counts explicitly: assay(sce) silently returns whichever assay is first
+  assay(sce, "counts") <- DelayedArray(assay(sce, "counts"))
 
   #### 1. find mithocondial genes  ####
   start_time <- Sys.time()
   is.mito <- grepl("^MT-", rownames(sce))
-  rna.qc.metrics <- computeRnaQcMetrics(assay(sce),
+  rna.qc.metrics <- computeRnaQcMetrics(assay(sce, "counts"),
     subsets = list(mt = is.mito),
     num.threads = nthreads
   )
@@ -51,7 +79,7 @@ run_scrapper <- function(
   # normalization ####
   start_time <- Sys.time()
   size.factors <- centerSizeFactors(rna.qc.metrics$sum[keep])
-  normalized <- normalizeCounts(assay(filtered), size.factors)
+  normalized <- normalizeCounts(assay(filtered, "counts"), size.factors)
   end_time <- Sys.time()
   time_elapsed <- end_time - start_time
   print(paste("Normalization. Time Elapsed:", time_elapsed))
@@ -77,7 +105,8 @@ run_scrapper <- function(
   start_time <- Sys.time()
   pca <- runPca(
     (assay(filtered, "normalized")[hvg.sce.var, ]),
-    num.threads = nthreads, number = n_comp
+    num.threads = nthreads, number = n_comp,
+    seed = seed_pca  # IRLBA start vector
   )
   end_time <- Sys.time()
   time_elapsed <- end_time - start_time
@@ -96,7 +125,8 @@ run_scrapper <- function(
 
   # umap ####
   start_time <- Sys.time()
-  set.seed(1000000)
+  # runUmap ignores R's RNG (it has its own initialize.seed / optimize.seed), so
+  # the old set.seed(1000000) here had no effect and is dropped
   umap.out <- runUmap(pca$components, num.threads = nthreads)
   end_time <- Sys.time()
   time_elapsed <- end_time - start_time
@@ -106,14 +136,12 @@ run_scrapper <- function(
 
   # louvain  ####
   start_time <- Sys.time()
-  snn.graph.louvain <- buildSnnGraph(
-    pca$components,
-    num.neighbors = n_neig, num.threads = nthreads
-  )
+  snn.graph.louvain <- build_snn_seeded(pca$components, n_neig, seed_knn, nthreads)
   louvain_search <- binary_search(
     snn.graph.louvain,
     do_clustering = function(spe, resolution) {
-      clusterGraph(spe, method = c("multilevel"), multilevel.resolution = resolution)
+      clusterGraph(spe, method = "multilevel", multilevel.resolution = resolution,
+                   seed = seed_graphclust)
     },
     extract_nclust = function(result) length(unique(result$membership)),
     n_clust_target = n_cluster
@@ -132,14 +160,12 @@ run_scrapper <- function(
 
   # leiden ####
   start_time <- Sys.time()
-  snn.graph.leiden <- buildSnnGraph(
-    pca$components,
-    num.neighbors = n_neig, num.threads = nthreads
-  )
+  snn.graph.leiden <- build_snn_seeded(pca$components, n_neig, seed_knn, nthreads)
   leiden_search <- binary_search(
     snn.graph.leiden,
     do_clustering = function(spe, resolution) {
-      clusterGraph(spe, method = c("leiden"), leiden.resolution = resolution)
+      clusterGraph(spe, method = "leiden", leiden.resolution = resolution,
+                   seed = seed_graphclust)
     },
     extract_nclust = function(result) length(unique(result$membership)),
     n_clust_target = n_cluster

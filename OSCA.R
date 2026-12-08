@@ -6,10 +6,33 @@ suppressPackageStartupMessages({
   library(scater)
   library(bluster)
   library(EnsDb.Hsapiens.v75)
+  library(BiocNeighbors)
 })
+
+# SNN graph as bluster's NNGraphParam(type = "rank") builds it, with an optional
+# kNN "seed". KmknnParam() (bluster's default) is exact, so no seed can change it;
+# AnnoyParam() is approximate but its seed is fixed in C++, so seed_knn > 0
+# shuffles the cell order for the search only and maps the neighbours back, so
+# the graph keeps the original vertex order. seed_knn = 0 gives exactly the
+# graph clusterCells(..., NNGraphParam(k = k)) built before.
+build_snn_seeded <- function(pc, k, seed_knn, BNPARAM = KmknnParam()) {
+  n <- nrow(pc)
+  if (is.null(seed_knn) || seed_knn == 0) {
+    perm <- seq_len(n)
+  } else {
+    set.seed(seed_knn)
+    perm <- sample.int(n)
+  }
+  nn <- findKNN(pc[perm, , drop = FALSE], k = k, BNPARAM = BNPARAM,
+                get.distance = FALSE)$index        # n x k, row j = cell perm[j]
+  idx <- matrix(perm[nn], nrow = nrow(nn))[order(perm), , drop = FALSE]
+  neighborsToSNNGraph(idx, type = "rank")
+}
   
 run_osca <- function(
   sce, n_cluster, n_comp = 50, n_neig = 15, n_hvg = 1000,
+  seed_pca = 42L, seed_knn = 0L, seed_graphclust = 42L,
+  pca_randomized = FALSE, knn_approx = FALSE,
   filter = c("manual", "auto"), time, clustering_info
 ) {
   filter <- match.arg(filter)
@@ -67,7 +90,11 @@ run_osca <- function(
 
   # PCA ####
   start_time <- Sys.time()
-  sce <- runPCA(sce, subset_row = hvg.sce.var, ncomponents = n_comp)
+  # runPCA has no seed argument: its default solver (bsparam() -> IRLBA) draws its
+  # start vector from R's RNG, so the seed goes in with set.seed()
+  set.seed(seed_pca)
+  sce <- runPCA(sce, subset_row = hvg.sce.var, ncomponents = n_comp,
+                BSPARAM = if (pca_randomized) BiocSingular::RandomParam() else bsparam())
   end_time <- Sys.time()
   time_elapsed <- end_time - start_time
   print(paste("PCA.Time Elapsed:", time_elapsed))
@@ -91,18 +118,21 @@ run_osca <- function(
   print(paste("umap. Time Elapsed:", time_elapsed))
   time$umap <- time_elapsed
 
+  BNPARAM <- if (knn_approx) AnnoyParam() else KmknnParam()
+
   # louvain  ####
+  # The SNN graph is now built once per algorithm, as in scrapper.R;
+  # clusterCells() used to rebuild the identical graph at every search step.
+  # The clustering is the same igraph call bluster made (cluster.fun = "louvain");
+  # igraph uses R's RNG, so set.seed() before every call gives each resolution
+  # the same seed.
   start_time <- Sys.time()
+  snn.graph <- build_snn_seeded(reducedDim(sce, "PCA"), n_neig, seed_knn, BNPARAM)
   louvain_search <- binary_search(
-    sce,
+    snn.graph,
     do_clustering = function(spe, resolution) {
-      clusterCells(spe,
-        use.dimred = "PCA",
-        BLUSPARAM = NNGraphParam(
-          k = n_neig,
-          cluster.fun = "louvain", cluster.args = list(resolution = resolution)
-        )
-      )
+      set.seed(seed_graphclust)
+      factor(igraph::membership(igraph::cluster_louvain(spe, resolution = resolution)))
     },
     extract_nclust = function(result) length(unique(result)),
     n_clust_target = n_cluster
@@ -121,16 +151,12 @@ run_osca <- function(
 
   # leiden ####
   start_time <- Sys.time()
+  snn.graph <- build_snn_seeded(reducedDim(sce, "PCA"), n_neig, seed_knn, BNPARAM)
   leiden_search <- binary_search(
-    sce,
+    snn.graph,
     do_clustering = function(spe, resolution) {
-      clusterCells(spe,
-        use.dimred = "PCA",
-        BLUSPARAM = NNGraphParam(
-          k = n_neig,
-          cluster.fun = "leiden", cluster.args = list(resolution = resolution)
-        )
-      )
+      set.seed(seed_graphclust)
+      factor(igraph::membership(igraph::cluster_leiden(spe, resolution = resolution)))
     },
     extract_nclust = function(result) length(unique(result)),
     n_clust_target = n_cluster

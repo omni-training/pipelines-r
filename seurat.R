@@ -4,8 +4,36 @@ suppressPackageStartupMessages({
   library(SingleCellExperiment)
 })
 
+# FindNeighbors() with an optional kNN "seed". Seurat builds its Annoy index
+# through RcppAnnoy without setting a seed (and set.seed() does not reach it),
+# so seed_knn > 0 shuffles the cells for the neighbour search only. The graphs
+# carry cell names, so they are put back in the object's cell order before
+# being stored; FindClusters() then sees the cells in the original order.
+# seed_knn = 0 gives the same graphs as FindNeighbors(data, dims = ...).
+find_neighbors_seeded <- function(data, n_comp, n_neig, seed_knn,
+                                  reduction = "pca", nn.method = "annoy") {
+  emb <- Embeddings(data, reduction = reduction)[, seq_len(n_comp), drop = FALSE]
+  cells <- rownames(emb)
+  if (is.null(seed_knn) || seed_knn == 0) {
+    perm <- seq_along(cells)
+  } else {
+    set.seed(seed_knn)
+    perm <- sample.int(length(cells))
+  }
+  graphs <- FindNeighbors(emb[perm, , drop = FALSE], k.param = n_neig,
+                          nn.method = nn.method, verbose = FALSE)
+  assay <- DefaultAssay(data[[reduction]])
+  for (nm in names(graphs)) {            # "nn" and "snn"
+    g <- as.Graph(graphs[[nm]][cells, cells])
+    DefaultAssay(g) <- assay
+    data[[paste0(assay, "_", nm)]] <- g
+  }
+  data
+}
+
 run_seurat <- function(
   sce, n_cluster, n_comp = 50, n_neig = 15, n_hvg = 1000,
+  seed_pca = 42L, seed_knn = 0L, seed_graphclust = 1L,
   filter = c("manual", "auto"), time, clustering_info
 ) {
   filter <- match.arg(filter)
@@ -78,7 +106,8 @@ run_seurat <- function(
   start_time <- Sys.time()
   data <- RunPCA(
     data,
-    features = VariableFeatures(object = data), npcs = n_comp, verbose = FALSE
+    features = VariableFeatures(object = data), npcs = n_comp, verbose = FALSE,
+    seed.use = seed_pca   # set.seed() before irlba's start vector (approx = TRUE)
   )
   end_time <- Sys.time()
   time_elapsed <- end_time - start_time
@@ -105,14 +134,12 @@ run_seurat <- function(
 
   # louvain ####
   start_time <- Sys.time()
-  data <- FindNeighbors(
-    data,
-    dims = 1:n_comp, k.param = n_neig, verbose = T
-  )
+  data <- find_neighbors_seeded(data, n_comp, n_neig, seed_knn)
   louvain_search <- binary_search(
     data,
     do_clustering = function(spe, resolution) {
-      FindClusters(spe, algorithm = 1, cluster.name = "louvain", resolution = resolution)
+      FindClusters(spe, algorithm = 1, cluster.name = "louvain", resolution = resolution,
+                   random.seed = seed_graphclust)
     },
     extract_nclust = function(result) length(unique(result$louvain)),
     n_clust_target = n_cluster
@@ -134,7 +161,8 @@ run_seurat <- function(
   leiden_search <- binary_search(
     data,
     do_clustering = function(spe, resolution) {
-      FindClusters(spe, algorithm = 4, cluster.name = "leiden", resolution = resolution)
+      FindClusters(spe, algorithm = 4, cluster.name = "leiden", resolution = resolution,
+                   random.seed = seed_graphclust)   # must be >= 1 for Leiden
     },
     extract_nclust = function(result) length(unique(result$leiden)),
     n_clust_target = n_cluster
