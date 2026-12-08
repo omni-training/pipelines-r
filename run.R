@@ -100,7 +100,8 @@ if (args$method_name == "seurat") {
   source(file.path(run_dir, "OSCA.R"))
   output_data <- run_osca(sce, n_cluster, args$n_comp, args$n_neig, 
                               args$n_hvg, args$seed_pca, args$seed_knn,
-                              args$seed_graphclust, args$filter, time, clustering_info)
+                              args$seed_graphclust, args$filter, time, clustering_info,
+                              pca_randomized = FALSE, knn_approx = FALS)
 } else if (args$method_name == "scrapper") {
   # scrapper --------------------------------------------------------------
   source(file.path(run_dir, "scrapper.R"))

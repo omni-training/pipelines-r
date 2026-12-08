@@ -32,8 +32,8 @@ build_snn_seeded <- function(pc, k, seed_knn, BNPARAM = KmknnParam()) {
 run_osca <- function(
   sce, n_cluster, n_comp = 50, n_neig = 15, n_hvg = 1000,
   seed_pca = 42L, seed_knn = 0L, seed_graphclust = 42L,
-  pca_randomized = FALSE, knn_approx = FALSE,
-  filter = c("manual", "auto"), time, clustering_info
+  filter = c("manual", "auto"), time, clustering_info,
+  pca_randomized = FALSE, knn_approx = FALSE
 ) {
   filter <- match.arg(filter)
   #### 1. find mithocondial genes  ####
