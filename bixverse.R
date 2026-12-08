@@ -53,12 +53,15 @@ run_bixverse <- function(
   gs_of_interest <- list(
     MT = var[grepl("^MT-", gene_id), gene_id]
   )
-  sc_object <- gene_set_proportions_sc(
-    sc_object,
-    gs_of_interest,
-    streaming = FALSE,
-    .verbose = FALSE
-  )
+
+  empty <- names(gs_of_interest)[lengths(gs_of_interest) == 0]
+  gs_nonempty <- gs_of_interest[lengths(gs_of_interest) > 0]
+
+  if (length(gs_nonempty) > 0) {
+    sc_object <- gene_set_proportions_sc(
+      sc_object, gs_nonempty, streaming = FALSE, .verbose = FALSE
+    )
+  }
   end_time <- Sys.time()
   time_elapsed <- end_time - start_time
   print(paste("Find mithocondrial genes. Time Elapsed:", time_elapsed))
