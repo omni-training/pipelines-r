@@ -7,6 +7,7 @@ suppressPackageStartupMessages({
   library(bluster)
   library(EnsDb.Hsapiens.v75)
   library(BiocNeighbors)
+  library(BiocSingular)
 })
 
 # SNN graph as bluster's NNGraphParam(type = "rank") builds it, with an optional
