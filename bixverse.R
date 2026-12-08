@@ -62,6 +62,11 @@ run_bixverse <- function(
       sc_object, gs_nonempty, streaming = FALSE, .verbose = FALSE
     )
   }
+  n_cells <- nrow(sc_object[[c("cell_id")]])
+  for (nm in empty) {
+    warning(sprintf("Gene set '%s' is empty; setting proportion to 0", nm))
+    sc_object[[nm]] <- rep(0, n_cells)
+  }
   end_time <- Sys.time()
   time_elapsed <- end_time - start_time
   print(paste("Find mithocondrial genes. Time Elapsed:", time_elapsed))
