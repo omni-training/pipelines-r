@@ -53,3 +53,8 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+
+# R / RStudio
+.Rhistory
+.Rproj.user/
+*.Rproj
